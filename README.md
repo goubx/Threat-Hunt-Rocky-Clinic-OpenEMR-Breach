@@ -96,21 +96,69 @@ DeviceLogonEvents
 | where AccountName contains "it.admin"
 ```
 
-[flag3-1]
+In the operator's re-entry session on 2026-02-08 16:25:30 UTC, the first interactive command was w, a native Linux binary that lists currently logged-in users and what each one is running. The command ran as ProcessId 17507 under the login shell (InitiatingProcessParentId 17364), a classic pre-action check to make sure no legitimate administrators were watching before proceeding. Bare w with no arguments, the smallest possible footprint for the enumeration. Maps to MITRE T1033 System Owner/User Discovery.
 
-An external SSH session onto 'rocky83' was identified as the operator's foothold in the investigation window. The 'it.admin' account authenticated over LogonType: Network from public RemoteIP 68.53.47.150, which deviates from the routine local logons that occur. The initiating process command line on the logon event showed /usr/sbin/sshd -D -R, meaning the SSH daemon was launched with reverse dynamic port forwarding, a signature move for establishing a tunnel back through an inbound session to maintain outbound reachability without opening additional firewall paths.
+**17507**
+
+[flag3]
+
+**Flag 4:Session Boundary Fingerprint**
+
+```kql
+DeviceProcessEvents
+| where DeviceName startswith "rocky83"
+| where AccountName == "it.admin"
+| where InitiatingProcessParentId == 17364 or InitiatingProcessId == 17364
+| where FileName !in ("systemd", "sshd", "bash")
+| project TimeGenerated, FileName, ProcessCommandLine, ProcessId, SHA256
+| order by TimeGenerated desc
+| take 10
+```
+[flag4]
+
+The operator's final interactive command in the suspicious session was docker ps at 2026-02-08 16:34:52 UTC, followed one second later by a sudo docker ps retry (same command, elevated). This bookends the session that Q3's w opened, a classic operator pattern: check who else is on the box on the way in, verify state on the way out. The bare docker ps was the operator's actual intent, checking which containers were currently running before dropping the connection. Everything after these two calls is systemd and sshd teardown, not operator driven. The focus on Docker container state matters given the runtime hosts the entire OpenEMR application stack.
+
+**a7b78ff3f501951cd8455697ef1b6dc1832ae42a9433926a8504d6ad719d729d**
+
+**Flag 5:Account Name Attribution**
+
+Anomalous remote logons appear in the window. Identify the account name behind the suspicious remote sessions.
+
+```kql
+DeviceLogonEvents
+| where DeviceName startswith "rocky83"
+| where AccountName == "it.admin"
+| where LogonType == "Network"
+| project TimeGenerated, AccountDomain, AccountName, ActionType
+```
+[flag5] 
+
+**it.admin**
+
+**Flag 6:Environment Confirmation**
+
+In the first session the operator fingerprinted the host by reading release files under /etc. How many distinct /etc release files did they read in that single fingerprinting action?
+
+```kql
+DeviceProcessEvents
+| where DeviceName == "rocky83"
+| where AccountName == "it.admin"
+| where InitiatingProcessCommandLine has "/etc" or ProcessCommandLine has "release"
+| project TimeGenerated, AccountDomain, AccountName, ActionType, InitiatingProcessAccountDomain, ProcessCommandLine
+| distinct InitiatingProcessAccountDomain, ProcessCommandLine
+```
+
+[flag6]
+
+**cat /etc/os-release /etc/redhat-release /etc/rocky-release /etc/system-release**
+**ANSWER: 4**
 
 
+**Flag 7:Platform Reality Check**
+
+What operating system distribution hosts the platform, as recorded by the EDR?
 
 
-
-**Flag 4:**
-
-**Flag 5:**
-
-**Flag 6:**
-
-**Flag 7:**
 
 ---
 
