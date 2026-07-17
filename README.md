@@ -158,7 +158,18 @@ DeviceProcessEvents
 
 What operating system distribution hosts the platform, as recorded by the EDR?
 
+```kql
+DeviceInfo
+| where DeviceName contains "rocky"
+| project OSDistribution
+| distinct OSDistribution
+```
 
+[flag7]
+
+To figure out the Operating system that hosts the platform, I needed to get information on the device itself by looking at the DeviceInfo table. Already having confirmed that 'rocky38' was the corrupt device, that was all that was needed to discover the information on the device.
+
+**RockyLinux**
 
 ---
 
@@ -166,11 +177,52 @@ What operating system distribution hosts the platform, as recorded by the EDR?
 
 *How the operator expanded access.*
 
-**Flag 8:**
+**Flag 8:Crossing the Trust Line**
 
-**Flag 9:**
+The attacker drops the guardrails, moving from constrained admin into a fully privileged interactive shell. What input made that transition?
 
-**Flag 10:**
+```kql
+DeviceProcessEvents
+| where DeviceName contains "rocky"
+| where AccountName == "it.admin"
+| where ProcessCommandLine has_any ("sudo", "root", "su")
+| project TimeGenerated, AccountDomain, AccountName, ProcessCommandLine, FileName
+| order by TimeGenerated asc
+```
+
+[flag8]
+
+The command that dropped the guardrails was 'sudo -i'. Once this command is executed, it enables persistent root shell access, no longer requiring the user to log in as root for every command as long as they don't exit or close the terminal window.
+
+**sudo -i**
+
+**Flag 9:Runtime Layer Interrogation**
+
+Straight after escalating, the operator checks control over the application's execution layer before touching data. What command interrogated the database container under full privilege?
+
+```kql
+DeviceProcessEvents
+| where DeviceName contains "rocky"
+| where AccountName == "root"
+| where ProcessCommandLine has_any ("docker inspect")
+| project TimeGenerated, AccountDomain, AccountName, ProcessCommandLine, FileName
+| order by TimeGenerated asc
+```
+
+[flag9]
+
+Immediately after escalating to root, the operator ran docker inspect openemr-mariadb at 2026-02-06 20:28:29 UTC. This is the bare form of the command, no --format filter, no field extraction, meaning the operator dumped the entire container configuration in one call: environment variables (potentially including DB credentials), mount points (revealing where the patient data volume lives on the host filesystem), network settings, and secrets. This came at the tail end of a broader reconnaissance arc that also inspected the nginx web tier (openemr-nginx) and the application container (openemr-app), building a full map of the OpenEMR container stack before touching any data. Maps to MITRE T1613 Container and Resource Discovery.
+
+**docker inspect openemr-mariadb**
+
+**Flag 10:The Single File That Explains Everything**
+
+
+
+
+
+
+
 
 **Flag 11:**
 
